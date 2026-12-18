@@ -1,0 +1,73 @@
+name: Daily Contribution Check
+
+on:
+  schedule:
+    # 18:00 UTC = 11:30 PM IST (Asia/Kolkata)
+    - cron: "0 18 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  check-and-log:
+    runs-on: ubuntu-latest
+    env:
+      GH_USERNAME: amoghavraikar
+      GIT_AUTHOR_NAME: Amogha_Raikar
+      GIT_AUTHOR_EMAIL: amoghavraikar75@gmail.com
+    steps:
+      - name: Check today's GitHub contributions (IST)
+        id: check
+        run: |
+          python3 - <<'PY'
+          import os, re, urllib.request
+          from datetime import datetime, timezone, timedelta
+
+          user = os.environ["GH_USERNAME"]
+          ist = timezone(timedelta(hours=5, minutes=30))
+          today = datetime.now(ist).strftime("%Y-%m-%d")
+
+          url = f"https://github.com/users/{user}/contributions?from={today}&to={today}"
+          req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
+          html = urllib.request.urlopen(req, timeout=20).read().decode("utf-8", "replace")
+
+          m = re.search(rf'<td\b[^>]*\bdata-date="{re.escape(today)}"[^>]*>', html)
+          if not m:
+              raise SystemExit(f"Could not find contribution cell for {today}")
+
+          tag = m.group(0)
+          lvl_m = re.search(r'\bdata-level="(\d+)"', tag)
+          level = int(lvl_m.group(1)) if lvl_m else 0
+          print(f"IST date: {today}, data-level: {level}")
+
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as f:
+              f.write(f"today={today}\n")
+              f.write(f"has_contribution={'true' if level > 0 else 'false'}\n")
+          PY
+
+      - name: Checkout repository
+        if: steps.check.outputs.has_contribution == 'false'
+        uses: actions/checkout@v4
+
+      - name: Append daily log and push
+        if: steps.check.outputs.has_contribution == 'false'
+        env:
+          TODAY: ${{ steps.check.outputs.today }}
+        run: |
+          if [ ! -f daily-log.md ]; then
+            printf "# Daily Activity Log\n\n" > daily-log.md
+          fi
+
+          if grep -q "^- ${TODAY}:" daily-log.md; then
+            echo "Entry for ${TODAY} already exists in daily-log.md. Skipping."
+            exit 0
+          fi
+
+          printf -- "- %s: Daily check-in\n" "${TODAY}" >> daily-log.md
+
+          git config user.name "${GIT_AUTHOR_NAME}"
+          git config user.email "${GIT_AUTHOR_EMAIL}"
+          git add daily-log.md
+          git commit -m "chore: daily log ${TODAY}"
+          git push
