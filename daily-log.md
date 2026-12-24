@@ -6,3 +6,4 @@
 - 2026-12-22: Daily check-in
 - 2026-12-23: Daily check-in
 - 2026-12-24: Daily check-in
+- 2026-12-25: Daily check-in
